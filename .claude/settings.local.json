@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(if [ -d \"D:/test/test-spec/specs/001-gomoku-ai-battle/checklists\" ])",
+      "Bash(then find \"D:/test/test-spec/specs/001-gomoku-ai-battle/checklists\" -name \"*.md\" -type f)",
+      "Bash(else echo \"No checklists directory\")",
+      "Bash(fi)",
+      "Bash(mkdir:*)",
+      "Bash(powershell -Command \"if (Get-Command cmake -ErrorAction SilentlyContinue) { cmake --version } else { Write-Output ''CMake not found in PATH'' }\")",
+      "Bash(if [ ! -d \"build\" ])",
+      "Bash(then mkdir build)",
+      "Bash(cmake:*)",
+      "Bash(if [ -d \"build\" ])",
+      "Bash(then echo \"build directory exists\")",
+      "Bash(else echo \"build directory not found\")",
+      "Bash(powershell -Command \"cmake .. -G ''Visual Studio 16 2019'' -A x64 -DBUILD_GRAPHICS=ON\")"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
