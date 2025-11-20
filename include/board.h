@@ -12,9 +12,11 @@
 
 #include "types.h"
 #include "move.h"
+#include "zobrist.h"
 #include <vector>
 #include <optional>
 #include <string>
+#include <cstdint>
 
 namespace gomoku {
 
@@ -140,6 +142,14 @@ public:
      */
     std::string exportHistory() const;
 
+    /**
+     * @brief 获取当前棋局的Zobrist哈希值
+     * @return 64位哈希值
+     *
+     * 用于置换表的键值，支持快速查询
+     */
+    uint64_t getHash() const;
+
 private:
     // ========================================================================
     // 私有辅助方法
@@ -170,6 +180,7 @@ private:
     StoneColor grid_[BOARD_SIZE][BOARD_SIZE];  ///< 棋盘网格
     std::vector<Move> moveHistory_;            ///< 落子历史
     std::optional<Position> lastMove_;         ///< 最后一步位置
+    uint64_t zobristHash_;                     ///< Zobrist哈希值（增量维护）
 };
 
 } // namespace gomoku

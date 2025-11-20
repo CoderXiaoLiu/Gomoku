@@ -4,6 +4,7 @@
  */
 
 #include "board.h"
+#include "zobrist.h"
 #include <sstream>
 #include <algorithm>
 
@@ -14,6 +15,8 @@ namespace gomoku {
 // ============================================================================
 
 Board::Board() {
+    // 确保Zobrist哈希表已初始化
+    ZobristHash::initialize();
     reset();
 }
 
@@ -28,6 +31,9 @@ void Board::reset() {
     // 清空历史
     moveHistory_.clear();
     lastMove_ = std::nullopt;
+
+    // 重置哈希值（空棋盘哈希为0）
+    zobristHash_ = 0;
 }
 
 // ============================================================================
@@ -47,6 +53,9 @@ bool Board::placeStone(int row, int col, StoneColor color) {
 
     // 放置棋子
     grid_[row][col] = color;
+
+    // 更新Zobrist哈希（增量更新）
+    zobristHash_ ^= ZobristHash::get(row, col, color);
 
     // 更新历史
     int sequenceNumber = static_cast<int>(moveHistory_.size()) + 1;
@@ -199,9 +208,13 @@ bool Board::undo() {
     // 获取最后一步
     const Move& lastMove = moveHistory_.back();
     Position pos = lastMove.getPosition();
+    StoneColor color = lastMove.getPlayer();
 
     // 清除棋盘上的棋子
     grid_[pos.row][pos.col] = StoneColor::EMPTY;
+
+    // 恢复Zobrist哈希（XOR同一个值恢复）
+    zobristHash_ ^= ZobristHash::get(pos.row, pos.col, color);
 
     // 移除历史记录
     moveHistory_.pop_back();
@@ -234,6 +247,9 @@ Board Board::clone() const {
     newBoard.moveHistory_ = moveHistory_;
     newBoard.lastMove_ = lastMove_;
 
+    // 复制Zobrist哈希
+    newBoard.zobristHash_ = zobristHash_;
+
     return newBoard;
 }
 
@@ -254,6 +270,10 @@ std::string Board::exportHistory() const {
     }
 
     return oss.str();
+}
+
+uint64_t Board::getHash() const {
+    return zobristHash_;
 }
 
 } // namespace gomoku

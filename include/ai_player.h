@@ -14,8 +14,13 @@
 #include "board.h"
 #include "move.h"
 #include "evaluator.h"
+#include "transposition_table.h"
 #include <memory>
 #include <chrono>
+#include <thread>
+#include <future>
+#include <vector>
+#include <atomic>
 
 namespace gomoku {
 
@@ -88,6 +93,44 @@ public:
      */
     int getLastThinkingTime() const;
 
+    /**
+     * @brief 启用/禁用置换表
+     * @param enable true启用，false禁用
+     *
+     * 默认启用。禁用后回退到原始算法（用于对比测试）
+     */
+    void setEnableTT(bool enable);
+
+    /**
+     * @brief 获取置换表统计信息
+     * @param hitRate [输出] 命中率
+     * @param probes [输出] 总查询次数
+     * @param hits [输出] 命中次数
+     */
+    void getTTStats(double& hitRate, uint64_t& probes, uint64_t& hits) const;
+
+    /**
+     * @brief 启用/禁用多线程并行搜索
+     * @param enable true启用，false禁用
+     *
+     * 默认启用。禁用后使用单线程搜索
+     */
+    void setEnableParallel(bool enable);
+
+    /**
+     * @brief 设置线程数量
+     * @param numThreads 线程数，0表示自动检测（使用CPU核心数）
+     *
+     * 默认为0（自动检测）
+     */
+    void setNumThreads(int numThreads);
+
+    /**
+     * @brief 获取实际使用的线程数
+     * @return 线程数量
+     */
+    int getNumThreads() const;
+
 private:
     // ========================================================================
     // 搜索算法
@@ -111,6 +154,15 @@ private:
      * @return 最佳落子位置
      */
     Position iterativeDeepening(Board& board, int maxDepth);
+
+    /**
+     * @brief 多线程并行搜索（根节点并行化）
+     * @param board 棋盘
+     * @return 最佳落子
+     *
+     * 在顶层候选移动中分配多个线程并行搜索
+     */
+    Move calculateMoveParallel(const Board& board);
 
     /**
      * @brief 贪心搜索（初级难度）
@@ -176,6 +228,10 @@ private:
     int maxTimeMs_;                        ///< 最大思考时间（毫秒）
     int lastThinkingTime_;                 ///< 上一步实际思考时间
     std::unique_ptr<Evaluator> evaluator_; ///< 评估器实例
+    std::unique_ptr<TranspositionTable> tt_; ///< 置换表
+    bool enableTT_;                        ///< 是否启用置换表（默认true）
+    bool enableParallel_;                  ///< 是否启用多线程并行搜索（默认true）
+    int numThreads_;                       ///< 线程数量（0=自动检测）
 
     // 时间控制
     std::chrono::time_point<std::chrono::steady_clock> startTime_;

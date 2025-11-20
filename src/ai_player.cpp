@@ -19,7 +19,11 @@ AIPlayer::AIPlayer(Difficulty difficulty, StoneColor color, int maxTimeMs)
       color_(color),
       maxTimeMs_(maxTimeMs),
       lastThinkingTime_(0),
-      evaluator_(std::make_unique<Evaluator>()) {
+      evaluator_(std::make_unique<Evaluator>()),
+      tt_(std::make_unique<TranspositionTable>(128)),  // 默认128MB置换表
+      enableTT_(true),  // 默认启用置换表
+      enableParallel_(true),  // 默认启用多线程
+      numThreads_(0) {  // 0表示自动检测
 }
 
 // ============================================================================
@@ -30,6 +34,12 @@ Move AIPlayer::calculateMove(const Board& board) {
     // 记录开始时间
     startTime_ = std::chrono::steady_clock::now();
 
+    // 如果启用多线程且难度足够（中级以上），使用并行搜索
+    if (enableParallel_ && difficulty_ != Difficulty::BEGINNER) {
+        return calculateMoveParallel(board);
+    }
+
+    // 否则使用原有的单线程搜索
     Position bestPos;
 
     // 根据难度选择策略
@@ -109,6 +119,42 @@ int AIPlayer::getLastThinkingTime() const {
     return lastThinkingTime_;
 }
 
+void AIPlayer::setEnableTT(bool enable) {
+    enableTT_ = enable;
+    if (enable && tt_) {
+        tt_->clear();  // 清空置换表
+    }
+}
+
+void AIPlayer::getTTStats(double& hitRate, uint64_t& probes, uint64_t& hits) const {
+    if (tt_) {
+        hitRate = tt_->getHitRate();
+        probes = tt_->getProbes();
+        hits = tt_->getHits();
+    } else {
+        hitRate = 0.0;
+        probes = 0;
+        hits = 0;
+    }
+}
+
+void AIPlayer::setEnableParallel(bool enable) {
+    enableParallel_ = enable;
+}
+
+void AIPlayer::setNumThreads(int numThreads) {
+    numThreads_ = numThreads;
+}
+
+int AIPlayer::getNumThreads() const {
+    if (numThreads_ <= 0) {
+        // 自动检测CPU核心数
+        int cores = static_cast<int>(std::thread::hardware_concurrency());
+        return (cores > 0) ? cores : 4;  // 如果检测失败，默认4线程
+    }
+    return numThreads_;
+}
+
 // ============================================================================
 // 搜索算法
 // ============================================================================
@@ -117,6 +163,13 @@ int AIPlayer::minimax(Board& board, int depth, int alpha, int beta, bool isMaxim
     // 超时检查
     if (isTimeOut()) {
         return evaluator_->evaluate(board, color_);
+    }
+
+    // 置换表查询
+    uint64_t hash = board.getHash();
+    int ttScore;
+    if (enableTT_ && tt_ && tt_->probe(hash, depth, alpha, beta, ttScore)) {
+        return ttScore;  // 命中，直接返回缓存评分
     }
 
     // 检查游戏结束
@@ -131,14 +184,23 @@ int AIPlayer::minimax(Board& board, int depth, int alpha, int beta, bool isMaxim
 
     // 达到搜索深度或棋盘已满
     if (depth == 0 || board.isFull()) {
-        return evaluator_->evaluate(board, color_);
+        int score = evaluator_->evaluate(board, color_);
+        // 存储到置换表（精确值）
+        if (enableTT_ && tt_) {
+            tt_->store(hash, depth, score, NodeType::EXACT);
+        }
+        return score;
     }
 
     // 生成候选移动
     std::vector<Position> moves = generateMoves(board);
 
     if (moves.empty()) {
-        return evaluator_->evaluate(board, color_);
+        int score = evaluator_->evaluate(board, color_);
+        if (enableTT_ && tt_) {
+            tt_->store(hash, depth, score, NodeType::EXACT);
+        }
+        return score;
     }
 
     // 移动排序（优化剪枝）
@@ -146,6 +208,8 @@ int AIPlayer::minimax(Board& board, int depth, int alpha, int beta, bool isMaxim
         StoneColor currentPlayer = isMaximizing ? color_ : opponent(color_);
         sortMoves(board, moves, currentPlayer);
     }
+
+    int originalAlpha = alpha;  // 保存原始alpha用于确定节点类型
 
     if (isMaximizing) {
         // MAX玩家（AI自己）
@@ -165,6 +229,19 @@ int AIPlayer::minimax(Board& board, int depth, int alpha, int beta, bool isMaxim
             if (beta <= alpha) {
                 break;
             }
+        }
+
+        // 存储到置换表
+        if (enableTT_ && tt_) {
+            NodeType flag;
+            if (maxEval <= originalAlpha) {
+                flag = NodeType::UPPER_BOUND;  // Alpha剪枝
+            } else if (maxEval >= beta) {
+                flag = NodeType::LOWER_BOUND;  // Beta剪枝
+            } else {
+                flag = NodeType::EXACT;  // 精确值
+            }
+            tt_->store(hash, depth, maxEval, flag);
         }
 
         return maxEval;
@@ -187,6 +264,19 @@ int AIPlayer::minimax(Board& board, int depth, int alpha, int beta, bool isMaxim
             if (beta <= alpha) {
                 break;
             }
+        }
+
+        // 存储到置换表
+        if (enableTT_ && tt_) {
+            NodeType flag;
+            if (minEval <= originalAlpha) {
+                flag = NodeType::UPPER_BOUND;  // Alpha剪枝
+            } else if (minEval >= beta) {
+                flag = NodeType::LOWER_BOUND;  // Beta剪枝
+            } else {
+                flag = NodeType::EXACT;  // 精确值
+            }
+            tt_->store(hash, depth, minEval, flag);
         }
 
         return minEval;
@@ -228,6 +318,101 @@ Position AIPlayer::iterativeDeepening(Board& board, int maxDepth) {
     }
 
     return bestPos;
+}
+
+Move AIPlayer::calculateMoveParallel(const Board& board) {
+    // 生成候选移动
+    std::vector<Position> moves = generateMoves(board);
+
+    if (moves.empty()) {
+        // 无候选移动，返回中心位置
+        int sequenceNumber = board.getMoveCount() + 1;
+        return Move(Position(7, 7), color_, sequenceNumber);
+    }
+
+    // 移动排序（优化搜索顺序）
+    if (useMoveOrdering()) {
+        sortMoves(board, moves, color_);
+    }
+
+    // 获取线程数
+    int numThreads = getNumThreads();
+
+    // 如果候选移动少于线程数，调整线程数
+    if (static_cast<int>(moves.size()) < numThreads) {
+        numThreads = static_cast<int>(moves.size());
+    }
+
+    // 确保至少1个线程
+    if (numThreads < 1) {
+        numThreads = 1;
+    }
+
+    // 使用futures存储异步任务
+    std::vector<std::future<std::pair<Position, int>>> futures;
+    futures.reserve(numThreads);
+
+    // 为每个线程分配候选移动（round-robin方式）
+    for (int threadId = 0; threadId < numThreads; ++threadId) {
+        futures.push_back(std::async(std::launch::async, [this, &board, &moves, threadId, numThreads]() {
+            Position bestPos = moves[threadId % moves.size()];
+            int bestScore = std::numeric_limits<int>::min();
+
+            // 该线程处理的候选移动：threadId, threadId+numThreads, threadId+2*numThreads, ...
+            for (size_t i = threadId; i < moves.size(); i += numThreads) {
+                if (isTimeOut()) break;
+
+                const Position& pos = moves[i];
+
+                // 创建棋盘副本（每个线程独立）
+                Board threadBoard = board.clone();
+
+                // 尝试落子
+                threadBoard.placeStone(pos.row, pos.col, color_);
+
+                // Minimax评估（使用共享的置换表）
+                int score = minimax(threadBoard, getSearchDepth() - 1,
+                                    std::numeric_limits<int>::min(),
+                                    std::numeric_limits<int>::max(),
+                                    false);
+
+                // 更新最佳移动
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestPos = pos;
+                }
+            }
+
+            return std::make_pair(bestPos, bestScore);
+        }));
+    }
+
+    // 收集所有线程的结果
+    Position globalBestPos = moves[0];
+    int globalBestScore = std::numeric_limits<int>::min();
+
+    for (auto& future : futures) {
+        try {
+            auto result = future.get();
+            if (result.second > globalBestScore) {
+                globalBestScore = result.second;
+                globalBestPos = result.first;
+            }
+        } catch (...) {
+            // 线程异常处理（记录但继续）
+            // 在生产环境中可以添加日志
+        }
+    }
+
+    // 计算思考时间
+    auto endTime = std::chrono::steady_clock::now();
+    lastThinkingTime_ = static_cast<int>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(endTime - startTime_).count()
+    );
+
+    // 创建Move对象
+    int sequenceNumber = board.getMoveCount() + 1;
+    return Move(globalBestPos, color_, sequenceNumber);
 }
 
 Position AIPlayer::greedySearch(const Board& board) const {

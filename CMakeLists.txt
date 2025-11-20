@@ -32,8 +32,13 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 # Include directories
 include_directories(${CMAKE_SOURCE_DIR}/include)
 
+# Find Threads package (for std::thread, std::mutex)
+find_package(Threads REQUIRED)
+
 # Source files
 set(GOMOKU_SOURCES
+    src/zobrist.cpp
+    src/transposition_table.cpp
     src/move.cpp
     src/board.cpp
     src/evaluator.cpp
@@ -45,11 +50,16 @@ set(GOMOKU_SOURCES
 # Main executable (Console version)
 add_executable(gomoku src/main.cpp ${GOMOKU_SOURCES})
 
+# Link Threads library
+target_link_libraries(gomoku Threads::Threads)
+
 # Graphics executable (EasyX version) - Optional
 option(BUILD_GRAPHICS "Build graphics version with EasyX" OFF)
 
 if(BUILD_GRAPHICS)
     set(GOMOKU_GRAPHICS_SOURCES
+        src/zobrist.cpp
+        src/transposition_table.cpp
         src/move.cpp
         src/board.cpp
         src/evaluator.cpp
@@ -68,7 +78,7 @@ if(BUILD_GRAPHICS)
     endif()
 
     # Link EasyX library (graphics.lib is usually in system path after EasyX installation)
-    target_link_libraries(gomoku_graphics)
+    target_link_libraries(gomoku_graphics Threads::Threads)
 
     message(STATUS "Building graphics version with EasyX")
 endif()
@@ -104,7 +114,7 @@ if(BUILD_TESTS)
     )
 
     # Link GoogleTest
-    target_link_libraries(gomoku_tests gtest_main)
+    target_link_libraries(gomoku_tests gtest_main Threads::Threads)
 
     # Register tests
     include(GoogleTest)
