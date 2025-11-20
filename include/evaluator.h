@@ -117,10 +117,10 @@ private:
      *
      * 默认评分:
      * - FIVE: 100000 (已获胜)
-     * - OPEN_FOUR: 10000 (下一步必胜)
-     * - FOUR: 1000 (冲四)
-     * - OPEN_THREE: 1000 (活三)
-     * - THREE: 100 (眠三)
+     * - OPEN_FOUR: 50000 (下一步必胜)
+     * - FOUR: 5000 (冲四)
+     * - OPEN_THREE: 2000 (活三)
+     * - THREE: 200 (眠三)
      * - OPEN_TWO: 100 (活二)
      * - TWO: 10 (眠二)
      * - ONE: 1 (单子)
@@ -147,6 +147,70 @@ private:
      * @return 总评分
      */
     int evaluatePlayer(const Board& board, StoneColor player) const;
+
+    // ========================================================================
+    // 新算法：基于线段的评估（核心方法）
+    // ========================================================================
+
+    /**
+     * @brief 评估整个棋盘（新算法：基于线段扫描）
+     * @param board 棋盘
+     * @param player 评估方
+     * @return 总评分（无重复计数）
+     */
+    int evaluateBoard(const Board& board, StoneColor player) const;
+
+    /**
+     * @brief 扫描棋盘上所有线段
+     * @return 所有线段列表（横15+纵15+对角线）
+     */
+    std::vector<Line> scanAllLines() const;
+
+    /**
+     * @brief 评估一条完整线段
+     * @param board 棋盘
+     * @param line 线段
+     * @param player 评估方
+     * @return 该线段的总评分
+     */
+    int evaluateFullLine(const Board& board, const Line& line,
+                          StoneColor player) const;
+
+    /**
+     * @brief 提取9格双向窗口
+     * @param board 棋盘
+     * @param center 中心位置
+     * @param dir 方向
+     * @return 9格序列（center-4 到 center+4）
+     */
+    std::vector<StoneColor> extractWindow(const Board& board,
+                                           const Position& center,
+                                           Direction dir) const;
+
+    /**
+     * @brief 将窗口序列转换为匹配字符串
+     * @param window 窗口序列
+     * @param player 评估方
+     * @return 字符串（X=己方, O=对手, _=空, ?=边界）
+     */
+    std::string convertToString(const std::vector<StoneColor>& window,
+                                  StoneColor player) const;
+
+    /**
+     * @brief 模式匹配（在窗口字符串中查找最高价值模式）
+     * @param windowStr 窗口字符串
+     * @return 识别出的棋型
+     */
+    Pattern matchPattern(const std::string& windowStr) const;
+
+    /**
+     * @brief 判断窗口是否匹配模式
+     * @param window 窗口字符串
+     * @param pattern 模式字符串（支持?通配符）
+     * @return true如果匹配
+     */
+    bool patternMatches(const std::string& window,
+                         const std::string& pattern) const;
 
     // ========================================================================
     // 成员变量

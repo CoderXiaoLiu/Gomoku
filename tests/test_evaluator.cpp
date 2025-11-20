@@ -16,12 +16,12 @@ using namespace gomoku;
 TEST(EvaluatorTest, Constructor) {
     Evaluator evaluator;
 
-    // 验证棋型评分已初始化
+    // 验证棋型评分已初始化（新评分体系 v2.1.0）
     EXPECT_EQ(evaluator.getPatternScore(Pattern::FIVE), 100000);
-    EXPECT_EQ(evaluator.getPatternScore(Pattern::OPEN_FOUR), 10000);
-    EXPECT_EQ(evaluator.getPatternScore(Pattern::FOUR), 1000);
-    EXPECT_EQ(evaluator.getPatternScore(Pattern::OPEN_THREE), 1000);
-    EXPECT_EQ(evaluator.getPatternScore(Pattern::THREE), 100);
+    EXPECT_EQ(evaluator.getPatternScore(Pattern::OPEN_FOUR), 50000);  // 改为50000
+    EXPECT_EQ(evaluator.getPatternScore(Pattern::FOUR), 5000);        // 改为5000
+    EXPECT_EQ(evaluator.getPatternScore(Pattern::OPEN_THREE), 2000);  // 改为2000
+    EXPECT_EQ(evaluator.getPatternScore(Pattern::THREE), 200);        // 改为200
     EXPECT_EQ(evaluator.getPatternScore(Pattern::OPEN_TWO), 100);
     EXPECT_EQ(evaluator.getPatternScore(Pattern::TWO), 10);
     EXPECT_EQ(evaluator.getPatternScore(Pattern::ONE), 1);

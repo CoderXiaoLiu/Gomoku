@@ -248,6 +248,36 @@ inline const char* toString(Direction dir) {
     }
 }
 
+/**
+ * @brief 获取方向的增量（用于线段扫描）
+ * @param dir 方向
+ * @return {deltaRow, deltaCol}
+ */
+inline std::pair<int, int> getDirectionDelta(Direction dir) {
+    switch (dir) {
+        case Direction::HORIZONTAL: return {0, 1};
+        case Direction::VERTICAL: return {1, 0};
+        case Direction::DIAG_MAIN: return {1, 1};
+        case Direction::DIAG_ANTI: return {1, -1};
+        default: return {0, 0};
+    }
+}
+
+/**
+ * @brief 线段定义（用于基于线段的评估）
+ */
+struct Line {
+    Position start;       ///< 起始位置
+    Direction direction;  ///< 方向
+    int length;          ///< 长度
+
+    Line() : start(), direction(Direction::HORIZONTAL), length(0) {}
+    Line(Position s, Direction d, int len = BOARD_SIZE)
+        : start(s), direction(d), length(len) {}
+    Line(int row, int col, Direction d, int len = BOARD_SIZE)
+        : start(row, col), direction(d), length(len) {}
+};
+
 } // namespace gomoku
 
 #endif // GOMOKU_TYPES_H
