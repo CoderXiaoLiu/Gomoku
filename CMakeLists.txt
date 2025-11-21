@@ -45,6 +45,7 @@ set(GOMOKU_SOURCES
     src/ai_player.cpp
     src/game.cpp
     src/ui_console.cpp
+    src/timer.cpp
 )
 
 # Main executable (Console version)
@@ -66,6 +67,7 @@ if(BUILD_GRAPHICS)
         src/ai_player.cpp
         src/game.cpp
         src/ui_graphics.cpp
+        src/timer.cpp
     )
 
     add_executable(gomoku_graphics src/main_graphics.cpp ${GOMOKU_GRAPHICS_SOURCES})
@@ -110,6 +112,7 @@ if(BUILD_TESTS)
         tests/test_evaluator.cpp
         tests/test_ai_player.cpp
         tests/test_game.cpp
+        tests/test_timer.cpp
         ${GOMOKU_SOURCES}
     )
 

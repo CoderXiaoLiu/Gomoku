@@ -14,8 +14,12 @@
 #include "board.h"
 #include "ai_player.h"
 #include "move.h"
+#include "timer.h"
 #include <memory>
 #include <functional>
+#include <thread>
+#include <atomic>
+#include <mutex>
 
 namespace gomoku {
 
@@ -44,6 +48,13 @@ public:
      * @brief 默认构造函数
      */
     Game();
+
+    /**
+     * @brief 析构函数
+     *
+     * 确保预计算线程正确结束
+     */
+    ~Game();
 
     // ========================================================================
     // 游戏生命周期
@@ -78,6 +89,22 @@ public:
      * - 位置无效或已被占据
      */
     bool playerMove(int row, int col);
+
+    /**
+     * @brief 玩家落子（仅落子，不触发AI）
+     * @param row 行坐标 [0, 14]
+     * @param col 列坐标 [0, 14]
+     * @return true如果落子成功，false如果非法
+     *
+     * 用于UI层面需要在玩家落子和AI落子之间插入操作的场景
+     */
+    bool playerMoveOnly(int row, int col);
+
+    /**
+     * @brief 如果轮到AI，让AI落子
+     * @return true如果AI落子成功
+     */
+    bool makeAIMoveIfNeeded();
 
     /**
      * @brief 获取AI的落子（自动计算）
@@ -161,6 +188,72 @@ public:
      */
     void setStatusCallback(StatusCallback callback);
 
+    // ========================================================================
+    // AI预计算（优化超时响应）
+    // ========================================================================
+
+    /**
+     * @brief 开始为玩家预计算最佳落子
+     *
+     * 在玩家思考期间，AI在后台为玩家预先计算最佳落子位置，
+     * 如果玩家超时，可以立即使用预计算的结果，避免额外等待
+     */
+    void startPrecomputeForPlayer();
+
+    /**
+     * @brief 取消预计算
+     *
+     * 当玩家正常落子时调用，丢弃预计算结果
+     */
+    void cancelPrecompute();
+
+    /**
+     * @brief 检查是否有有效的预计算结果
+     * @return true如果预计算完成且有效
+     */
+    bool hasPrecomputedMove() const;
+
+    /**
+     * @brief 获取预计算的落子
+     * @return 预计算的Move对象
+     */
+    Move getPrecomputedMove();
+
+    // ========================================================================
+    // 计时器管理
+    // ========================================================================
+
+    /**
+     * @brief 检查是否启用了计时器
+     * @return true如果启用了计时器
+     */
+    bool hasTimerEnabled() const;
+
+    /**
+     * @brief 获取玩家计时器（只读）
+     * @return 玩家计时器引用
+     */
+    const Timer& getPlayerTimer() const;
+
+    /**
+     * @brief 获取AI计时器（只读）
+     * @return AI计时器引用
+     */
+    const Timer& getAITimer() const;
+
+    /**
+     * @brief 检查当前回合是否超时
+     *
+     * 如果超时，自动设置游戏状态为TIMEOUT_BLACK或TIMEOUT_WHITE
+     */
+    void checkTimeout();
+
+    /**
+     * @brief 检查最后一步是否是超时自动落子
+     * @return true如果最后一步是超时自动落子
+     */
+    bool wasLastMoveAutoTimeout() const;
+
 private:
     // ========================================================================
     // 私有辅助方法
@@ -196,6 +289,19 @@ private:
      */
     void notifyStatusChange();
 
+    /**
+     * @brief 切换计时器
+     *
+     * 暂停当前玩家的计时器，启动对手的计时器
+     */
+    void switchTimer();
+
+    /**
+     * @brief 处理超时
+     * @param player 超时的玩家
+     */
+    void handleTimeout(StoneColor player);
+
     // ========================================================================
     // 成员变量
     // ========================================================================
@@ -206,9 +312,23 @@ private:
     GameConfig config_;                  ///< 游戏配置
     std::unique_ptr<AIPlayer> aiPlayer_; ///< AI实例
 
+    // 计时器
+    std::unique_ptr<Timer> playerTimer_; ///< 玩家计时器
+    std::unique_ptr<Timer> aiTimer_;     ///< AI计时器
+
     // 回调
     MoveCallback moveCallback_;          ///< 落子回调
     StatusCallback statusCallback_;      ///< 状态回调
+
+    // 标志
+    bool lastMoveWasAutoTimeout_;        ///< 最后一步是否是超时自动落子
+
+    // AI预计算
+    std::atomic<bool> precomputeValid_;  ///< 预计算结果是否有效
+    std::atomic<bool> cancelPrecompute_; ///< 是否取消预计算
+    Move precomputedMove_;               ///< 预计算的落子
+    std::mutex precomputeMutex_;         ///< 保护预计算操作
+    std::thread precomputeThread_;       ///< 预计算线程
 };
 
 } // namespace gomoku

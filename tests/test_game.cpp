@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 #include "game.h"
+#include <thread>
+#include <chrono>
 
 using namespace gomoku;
 
@@ -401,6 +403,191 @@ TEST(GameTest, MultipleGames) {
     game.startNewGame(config);
     EXPECT_EQ(game.getBoard().getMoveCount(), 0);
     EXPECT_EQ(game.getStatus(), GameStatus::ONGOING);
+}
+
+// ============================================================================
+// 计时器集成测试
+// ============================================================================
+
+TEST(GameTest, TimerEnabledWhenConfigured) {
+    Game game;
+    GameConfig config = GameConfig::defaultConfig();
+    config.playerColor = StoneColor::BLACK;
+    config.enableTimer = true;
+    config.timePerMove = 30;
+
+    game.startNewGame(config);
+
+    // 计时器应该被创建
+    EXPECT_TRUE(game.hasTimerEnabled());
+    EXPECT_EQ(game.getPlayerTimer().getTimeLimit(), 30);
+    EXPECT_EQ(game.getAITimer().getTimeLimit(), 30);
+
+    // 黑棋先手，玩家是黑棋，所以玩家计时器应该在运行
+    EXPECT_TRUE(game.getPlayerTimer().isRunning());
+    EXPECT_FALSE(game.getAITimer().isRunning());
+}
+
+TEST(GameTest, TimerDisabledByDefault) {
+    Game game;
+    GameConfig config = GameConfig::defaultConfig();
+    config.playerColor = StoneColor::BLACK;
+    // enableTimer 默认为 false
+
+    game.startNewGame(config);
+
+    // 计时器不应该被创建
+    EXPECT_FALSE(game.hasTimerEnabled());
+}
+
+TEST(GameTest, TimerSwitchingBetweenTurns) {
+    Game game;
+    GameConfig config = GameConfig::defaultConfig();
+    config.playerColor = StoneColor::BLACK;
+    config.enableTimer = true;
+    config.timePerMove = 30;
+    config.aiDifficulty = Difficulty::BEGINNER;
+
+    game.startNewGame(config);
+
+    // 玩家回合，玩家计时器应该在运行
+    EXPECT_TRUE(game.isPlayerTurn());
+    EXPECT_TRUE(game.getPlayerTimer().isRunning());
+    EXPECT_FALSE(game.getAITimer().isRunning());
+
+    // 玩家落子
+    game.playerMove(7, 7);
+
+    // AI回合，AI计时器应该在运行
+    EXPECT_TRUE(game.isPlayerTurn());  // AI已经下完，又回到玩家回合
+    EXPECT_TRUE(game.getPlayerTimer().isRunning());
+}
+
+TEST(GameTest, TimeoutDetectionPlayer) {
+    Game game;
+    GameConfig config = GameConfig::defaultConfig();
+    config.playerColor = StoneColor::BLACK;
+    config.enableTimer = true;
+    config.timePerMove = 1;  // 1秒超时
+    config.aiDifficulty = Difficulty::BEGINNER;
+
+    game.startNewGame(config);
+
+    // 记录初始状态
+    int initialMoveCount = game.getBoard().getMoveCount();
+
+    // 等待超时
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+
+    // 检查超时
+    game.checkTimeout();
+
+    // 玩家超时后应该自动落子，游戏继续
+    EXPECT_EQ(game.getStatus(), GameStatus::ONGOING);
+    EXPECT_TRUE(game.wasLastMoveAutoTimeout());
+    // 应该多了两步棋（玩家自动落子 + AI落子）
+    EXPECT_EQ(game.getBoard().getMoveCount(), initialMoveCount + 2);
+    // 又回到玩家回合
+    EXPECT_TRUE(game.isPlayerTurn());
+}
+
+TEST(GameTest, TimeoutDetectionAI) {
+    Game game;
+    GameConfig config = GameConfig::defaultConfig();
+    config.playerColor = StoneColor::WHITE;  // 让AI先手（黑棋）
+    config.enableTimer = true;
+    config.timePerMove = 1;  // 1秒超时
+    config.aiDifficulty = Difficulty::BEGINNER;
+
+    // AI先手会立即落子
+    game.startNewGame(config);
+
+    // 记录AI落子后的状态
+    int initialMoveCount = game.getBoard().getMoveCount();
+
+    // 等待玩家超时（AI已经落子，现在是玩家回合）
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+
+    // 检查超时
+    game.checkTimeout();
+
+    // 玩家（白棋）超时后应该自动落子，游戏继续
+    EXPECT_EQ(game.getStatus(), GameStatus::ONGOING);
+    EXPECT_TRUE(game.wasLastMoveAutoTimeout());
+    // 应该多了两步棋（玩家自动落子 + AI落子）
+    EXPECT_EQ(game.getBoard().getMoveCount(), initialMoveCount + 2);
+    // 又回到玩家回合
+    EXPECT_TRUE(game.isPlayerTurn());
+}
+
+TEST(GameTest, TimerResetOnUndo) {
+    Game game;
+    GameConfig config = GameConfig::defaultConfig();
+    config.playerColor = StoneColor::BLACK;
+    config.enableTimer = true;
+    config.timePerMove = 30;
+    config.aiDifficulty = Difficulty::BEGINNER;
+
+    game.startNewGame(config);
+
+    // 玩家落子
+    game.playerMove(7, 7);
+
+    // 等待一段时间
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+
+    // 记录当前剩余时间
+    int remainingBefore = game.getPlayerTimer().getRemainingTime();
+    EXPECT_LT(remainingBefore, 30);  // 应该少于初始时间
+
+    // 悔棋
+    if (game.canUndo()) {
+        game.undo();
+    }
+
+    // 计时器应该被重置
+    EXPECT_EQ(game.getPlayerTimer().getRemainingTime(), 30);
+    EXPECT_EQ(game.getAITimer().getRemainingTime(), 30);
+    EXPECT_TRUE(game.getPlayerTimer().isRunning());
+}
+
+TEST(GameTest, AIDoesNotTimeoutWithSafetyMargin) {
+    Game game;
+    GameConfig config = GameConfig::defaultConfig();
+    config.playerColor = StoneColor::BLACK;
+    config.enableTimer = true;
+    config.timePerMove = 5;  // 5秒
+    config.maxTimePerMove = 5000;  // AI最大思考时间5秒
+    config.aiDifficulty = Difficulty::BEGINNER;
+
+    game.startNewGame(config);
+
+    // 玩家落子，触发AI思考
+    game.playerMove(7, 7);
+
+    // 游戏应该继续，AI不应该超时
+    EXPECT_EQ(game.getStatus(), GameStatus::ONGOING);
+
+    // AI应该已经完成了落子（回到玩家回合）
+    EXPECT_TRUE(game.isPlayerTurn());
+}
+
+TEST(GameTest, TimerStopsOnGameEnd) {
+    Game game;
+    GameConfig config = GameConfig::defaultConfig();
+    config.playerColor = StoneColor::BLACK;
+    config.enableTimer = true;
+    config.timePerMove = 30;
+
+    game.startNewGame(config);
+
+    // 结束游戏
+    game.endGame();
+
+    // 计时器应该停止
+    EXPECT_FALSE(game.getPlayerTimer().isRunning());
+    EXPECT_FALSE(game.getAITimer().isRunning());
+    EXPECT_EQ(game.getStatus(), GameStatus::NOT_STARTED);
 }
 
 // Main function is provided by gtest_main

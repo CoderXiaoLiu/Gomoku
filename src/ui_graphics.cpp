@@ -11,6 +11,7 @@
 #include <conio.h>  // for _kbhit, _getch
 #include <algorithm>
 #include <limits>
+#include <chrono>  // for timer refresh rate control
 
 // 取消Windows GDI定义的颜色宏，避免与StoneColor枚举冲突
 #ifdef BLACK
@@ -32,7 +33,7 @@ GraphicsUI::GraphicsUI(int windowWidth, int windowHeight)
       boardSize_(600),
       cellSize_(40),
       margin_(50),
-      boardOffsetX_(100),
+      boardOffsetX_(50),   // 向左移动，为右侧按钮留出空间
       boardOffsetY_(100),
       stoneRadius_(18),
       initialized_(false),
@@ -69,12 +70,16 @@ bool GraphicsUI::initialize() {
     setbkcolor(RGB(220, 179, 92));  // 棋盘木色
     cleardevice();
 
+    // 启用双缓冲，消除闪烁
+    BeginBatchDraw();
+
     initialized_ = true;
     return true;
 }
 
 void GraphicsUI::close() {
     if (initialized_) {
+        EndBatchDraw();
         closegraph();
         initialized_ = false;
     }
@@ -84,11 +89,14 @@ void GraphicsUI::close() {
 // 显示方法
 // ============================================================================
 
-void GraphicsUI::render(const Board& board, GameStatus status,
-                        StoneColor currentPlayer, const std::string& message) {
+void GraphicsUI::render(const Game& game, const std::string& message) {
     if (!initialized_) {
         return;
     }
+
+    const Board& board = game.getBoard();
+    GameStatus status = game.getStatus();
+    StoneColor currentPlayer = game.getCurrentPlayer();
 
     // 清屏
     cleardevice();
@@ -110,20 +118,28 @@ void GraphicsUI::render(const Board& board, GameStatus status,
     // 绘制状态栏
     drawStatusBar(status, currentPlayer, message);
 
-    // 绘制按钮
-    drawButton(650, 200, 120, 40, "悔棋(U)");
-    drawButton(650, 260, 120, 40, "新游戏(N)");
-    drawButton(650, 320, 120, 40, "历史(H)");
-    drawButton(650, 380, 120, 40, "退出(Q)");
+    // 绘制计时器（如果启用）
+    if (game.hasTimerEnabled()) {
+        drawTimer(game);
+    }
+
+    // 绘制按钮（移到棋盘右侧，避免遮挡）
+    drawButton(700, 200, 150, 40, "悔棋(U)");
+    drawButton(700, 260, 150, 40, "新游戏(N)");
+    drawButton(700, 320, 150, 40, "历史(H)");
+    drawButton(700, 380, 150, 40, "退出(Q)");
 
     // AI思考提示
     if (showThinking_) {
         setfillcolor(RGB(255, 255, 200));
-        fillrectangle(650, 500, 770, 540);
+        fillrectangle(700, 500, 850, 540);
         settextcolor(RGB(255, 0, 0));
         settextstyle(18, 0, _T("微软雅黑"));
-        outtextxy(660, 510, _T("AI思考中..."));
+        outtextxy(710, 510, _T("AI思考中..."));
     }
+
+    // 刷新双缓冲，显示绘制结果
+    FlushBatchDraw();
 }
 
 bool GraphicsUI::showWelcome() {
@@ -143,13 +159,16 @@ bool GraphicsUI::showWelcome() {
 
     // 版本信息
     settextstyle(16, 0, _T("微软雅黑"));
-    outtextxy(320, 340, _T("v1.0.0"));
+    outtextxy(320, 340, _T("v2.0.0"));
 
     // 开始按钮
     drawButton(300, 400, 200, 50, "开始游戏");
 
     // 退出按钮
     drawButton(300, 470, 200, 50, "退出");
+
+    // 刷新显示（双缓冲模式必需）
+    FlushBatchDraw();
 
     // 等待用户点击
     while (true) {
@@ -184,52 +203,122 @@ bool GraphicsUI::showGameConfig(GameConfig& config) {
 
     // 颜色选择
     settextstyle(24, 0, _T("微软雅黑"));
-    outtextxy(200, 200, _T("选择您的棋子颜色:"));
-    drawButton(200, 250, 150, 40, "黑棋(先手)");
-    drawButton(400, 250, 150, 40, "白棋(后手)");
+    outtextxy(200, 180, _T("选择您的棋子颜色:"));
+    drawButton(200, 220, 150, 40, "黑棋(先手)");
+    drawButton(400, 220, 150, 40, "白棋(后手)");
 
     // 难度选择
-    outtextxy(200, 350, _T("选择AI难度:"));
-    drawButton(200, 400, 120, 40, "初级");
-    drawButton(350, 400, 120, 40, "中级");
-    drawButton(500, 400, 120, 40, "高级");
+    outtextxy(200, 290, _T("选择AI难度:"));
+    drawButton(200, 330, 120, 40, "初级");
+    drawButton(350, 330, 120, 40, "中级");
+    drawButton(500, 330, 120, 40, "高级");
+
+    // 计时器设置
+    outtextxy(200, 400, _T("计时器设置:"));
+    drawButton(200, 440, 150, 40, "启用计时器");
+    drawButton(380, 440, 100, 40, "10秒");
+    drawButton(500, 440, 100, 40, "30秒");
+    drawButton(620, 440, 100, 40, "60秒");
 
     // 确认按钮
-    drawButton(300, 500, 200, 50, "确认");
+    drawButton(300, 520, 200, 50, "确认");
 
     // 默认值
     StoneColor selectedColor = StoneColor::BLACK;
     Difficulty selectedDifficulty = Difficulty::INTERMEDIATE;
+    bool enableTimer = false;
+    int timePerMove = 30;  // 默认30秒
 
     // 等待用户选择
     while (true) {
+        // 重绘界面（更新按钮状态）
+        cleardevice();
+
+        // 标题
+        settextcolor(RGB(0, 0, 0));
+        settextstyle(32, 0, _T("微软雅黑"));
+        outtextxy(280, 100, _T("游戏设置"));
+
+        // 颜色选择
+        settextstyle(24, 0, _T("微软雅黑"));
+        outtextxy(200, 180, _T("选择您的棋子颜色:"));
+        drawButton(200, 220, 150, 40, "黑棋(先手)", selectedColor == StoneColor::BLACK);
+        drawButton(400, 220, 150, 40, "白棋(后手)", selectedColor == StoneColor::WHITE);
+
+        // 难度选择
+        outtextxy(200, 290, _T("选择AI难度:"));
+        drawButton(200, 330, 120, 40, "初级", selectedDifficulty == Difficulty::BEGINNER);
+        drawButton(350, 330, 120, 40, "中级", selectedDifficulty == Difficulty::INTERMEDIATE);
+        drawButton(500, 330, 120, 40, "高级", selectedDifficulty == Difficulty::ADVANCED);
+
+        // 计时器设置
+        outtextxy(200, 400, _T("计时器设置:"));
+        drawButton(200, 440, 150, 40, enableTimer ? "已启用计时器" : "启动计时器", enableTimer);
+
+        // 只有启用计时器时才显示时间选择
+        if (enableTimer) {
+            drawButton(380, 440, 100, 40, "10秒", timePerMove == 10);
+            drawButton(500, 440, 100, 40, "30秒", timePerMove == 30);
+            drawButton(620, 440, 100, 40, "60秒", timePerMove == 60);
+
+            // 显示当前选择的时间
+            wchar_t timeStr[64];
+            swprintf(timeStr, 64, L"当前时限: %d秒/步", timePerMove);
+            settextstyle(18, 0, _T("微软雅黑"));
+            settextcolor(RGB(0, 128, 0));
+            outtextxy(200, 490, timeStr);
+        }
+
+        // 确认按钮
+        settextstyle(24, 0, _T("微软雅黑"));
+        drawButton(300, 520, 200, 50, "确认");
+
+        // 刷新显示（双缓冲模式必需）
+        FlushBatchDraw();
+
+        // 处理鼠标事件
         if (MouseHit()) {
             MOUSEMSG msg = GetMouseMsg();
             if (msg.uMsg == WM_LBUTTONDOWN) {
                 // 颜色选择
-                if (isInButton(msg.x, msg.y, 200, 250, 150, 40)) {
+                if (isInButton(msg.x, msg.y, 200, 220, 150, 40)) {
                     selectedColor = StoneColor::BLACK;
-                    drawButton(200, 250, 150, 40, "黑棋(先手)", true);
-                } else if (isInButton(msg.x, msg.y, 400, 250, 150, 40)) {
+                } else if (isInButton(msg.x, msg.y, 400, 220, 150, 40)) {
                     selectedColor = StoneColor::WHITE;
-                    drawButton(400, 250, 150, 40, "白棋(后手)", true);
                 }
                 // 难度选择
-                else if (isInButton(msg.x, msg.y, 200, 400, 120, 40)) {
+                else if (isInButton(msg.x, msg.y, 200, 330, 120, 40)) {
                     selectedDifficulty = Difficulty::BEGINNER;
-                    drawButton(200, 400, 120, 40, "初级", true);
-                } else if (isInButton(msg.x, msg.y, 350, 400, 120, 40)) {
+                } else if (isInButton(msg.x, msg.y, 350, 330, 120, 40)) {
                     selectedDifficulty = Difficulty::INTERMEDIATE;
-                    drawButton(350, 400, 120, 40, "中级", true);
-                } else if (isInButton(msg.x, msg.y, 500, 400, 120, 40)) {
+                } else if (isInButton(msg.x, msg.y, 500, 330, 120, 40)) {
                     selectedDifficulty = Difficulty::ADVANCED;
-                    drawButton(500, 400, 120, 40, "高级", true);
+                }
+                // 计时器启用/禁用
+                else if (isInButton(msg.x, msg.y, 200, 440, 150, 40)) {
+                    enableTimer = !enableTimer;
+                }
+                // 时间选择（仅当计时器启用时）
+                else if (enableTimer && isInButton(msg.x, msg.y, 380, 440, 100, 40)) {
+                    timePerMove = 10;
+                } else if (enableTimer && isInButton(msg.x, msg.y, 500, 440, 100, 40)) {
+                    timePerMove = 30;
+                } else if (enableTimer && isInButton(msg.x, msg.y, 620, 440, 100, 40)) {
+                    timePerMove = 60;
                 }
                 // 确认按钮
-                else if (isInButton(msg.x, msg.y, 300, 500, 200, 50)) {
+                else if (isInButton(msg.x, msg.y, 300, 520, 200, 50)) {
+                    // 验证时间限制（至少5秒）
+                    if (enableTimer && timePerMove < MIN_TIME_PER_MOVE) {
+                        timePerMove = MIN_TIME_PER_MOVE;
+                    }
+
+                    // 设置配置
                     config.playerColor = selectedColor;
                     config.aiDifficulty = selectedDifficulty;
                     config.maxTimePerMove = DEFAULT_MAX_TIME_MS;
+                    config.enableTimer = enableTimer;
+                    config.timePerMove = timePerMove;
                     return true;
                 }
             }
@@ -272,6 +361,9 @@ void GraphicsUI::showWinner(const WinResult& result) {
     settextstyle(20, 0, _T("微软雅黑"));
     settextcolor(RGB(0, 0, 0));
     outtextxy(250, 390, _T("点击任意处继续..."));
+
+    // 刷新显示（双缓冲模式必需）
+    FlushBatchDraw();
 }
 
 void GraphicsUI::showThinking(bool show) {
@@ -282,27 +374,31 @@ void GraphicsUI::showThinking(bool show) {
 // 输入方法
 // ============================================================================
 
-bool GraphicsUI::getUserClick(int& row, int& col, std::string& command) {
+bool GraphicsUI::getUserClick(const Game& game, int& row, int& col, std::string& command) {
     if (!initialized_) {
         return false;
     }
+
+    // 记录上次渲染时间，用于定期更新计时器显示
+    auto lastRenderTime = std::chrono::steady_clock::now();
+    const int renderInterval = 50;  // 每50ms重绘一次（每秒20帧），确保倒计时流畅
 
     while (true) {
         if (MouseHit()) {
             MOUSEMSG msg = GetMouseMsg();
 
             if (msg.uMsg == WM_LBUTTONDOWN) {
-                // 检查按钮
-                if (isInButton(msg.x, msg.y, 650, 200, 120, 40)) {
+                // 检查按钮（更新后的位置）
+                if (isInButton(msg.x, msg.y, 700, 200, 150, 40)) {
                     command = "undo";
                     return false;
-                } else if (isInButton(msg.x, msg.y, 650, 260, 120, 40)) {
+                } else if (isInButton(msg.x, msg.y, 700, 260, 150, 40)) {
                     command = "new";
                     return false;
-                } else if (isInButton(msg.x, msg.y, 650, 320, 120, 40)) {
+                } else if (isInButton(msg.x, msg.y, 700, 320, 150, 40)) {
                     command = "history";
                     return false;
-                } else if (isInButton(msg.x, msg.y, 650, 380, 120, 40)) {
+                } else if (isInButton(msg.x, msg.y, 700, 380, 150, 40)) {
                     command = "quit";
                     return false;
                 }
@@ -330,6 +426,27 @@ bool GraphicsUI::getUserClick(int& row, int& col, std::string& command) {
                 command = "quit";
                 return false;
             }
+        }
+
+        // 定期重绘以更新计时器显示，并检查超时
+        auto now = std::chrono::steady_clock::now();
+        int elapsed = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(now - lastRenderTime).count()
+        );
+
+        if (elapsed >= renderInterval) {
+            // 检查超时（关键修复！）
+            const_cast<Game&>(game).checkTimeout();
+
+            // 检查游戏状态是否因超时而改变
+            if (game.wasLastMoveAutoTimeout()) {
+                // 超时自动落子发生了，退出输入循环返回主循环
+                command = "";
+                return false;
+            }
+
+            render(game);  // 重绘界面以更新计时器
+            lastRenderTime = now;
         }
 
         Sleep(10);
@@ -422,36 +539,69 @@ void GraphicsUI::drawStones(const Board& board) {
     }
 }
 
-void GraphicsUI::drawStone(int row, int col, StoneColor color, bool highlight) {
+void GraphicsUI::drawStone(int row, int col, StoneColor color, bool highlight,
+                            double scale, int alpha) {
     int x, y;
     boardToScreen(row, col, x, y);
 
-    if (color == StoneColor::BLACK) {
-        // 黑棋：黑色实心圆
-        setfillcolor(RGB(20, 20, 20));
-        setlinecolor(RGB(0, 0, 0));
-        fillcircle(x, y, stoneRadius_);
+    // 计算缩放后的半径
+    int scaledRadius = static_cast<int>(stoneRadius_ * scale);
+    if (scaledRadius <= 0) return;
 
-        // 高光效果
-        setfillcolor(RGB(80, 80, 80));
-        fillcircle(x - 5, y - 5, 5);
+    if (color == StoneColor::BLACK) {
+        // 黑棋：黑色实心圆（支持透明度）
+        // EasyX不直接支持alpha，使用颜色混合模拟
+        int bgR = 220, bgG = 179, bgB = 92;  // 棋盘背景色
+        int stoneR = 20, stoneG = 20, stoneB = 20;
+        // 简单线性混合: finalColor = stone * alpha + bg * (1 - alpha)
+        double a = alpha / 255.0;
+        int finalR = static_cast<int>(stoneR * a + bgR * (1 - a));
+        int finalG = static_cast<int>(stoneG * a + bgG * (1 - a));
+        int finalB = static_cast<int>(stoneB * a + bgB * (1 - a));
+
+        setfillcolor(RGB(finalR, finalG, finalB));
+        setlinecolor(RGB(finalR, finalG, finalB));
+        fillcircle(x, y, scaledRadius);
+
+        // 高光效果（根据缩放调整）
+        if (scale > 0.5) {
+            int hlR = static_cast<int>(80 * a + bgR * (1 - a));
+            int hlG = static_cast<int>(80 * a + bgG * (1 - a));
+            int hlB = static_cast<int>(80 * a + bgB * (1 - a));
+            setfillcolor(RGB(hlR, hlG, hlB));
+            fillcircle(x - static_cast<int>(5 * scale), y - static_cast<int>(5 * scale),
+                      static_cast<int>(5 * scale));
+        }
 
     } else if (color == StoneColor::WHITE) {
-        // 白棋：白色实心圆
-        setfillcolor(RGB(250, 250, 250));
+        // 白棋：白色实心圆（支持透明度）
+        int bgR = 220, bgG = 179, bgB = 92;
+        int stoneR = 250, stoneG = 250, stoneB = 250;
+        double a = alpha / 255.0;
+        int finalR = static_cast<int>(stoneR * a + bgR * (1 - a));
+        int finalG = static_cast<int>(stoneG * a + bgG * (1 - a));
+        int finalB = static_cast<int>(stoneB * a + bgB * (1 - a));
+
+        setfillcolor(RGB(finalR, finalG, finalB));
         setlinecolor(RGB(0, 0, 0));
-        fillcircle(x, y, stoneRadius_);
+        fillcircle(x, y, scaledRadius);
 
         // 高光效果
-        setfillcolor(RGB(255, 255, 255));
-        fillcircle(x - 5, y - 5, 5);
+        if (scale > 0.5) {
+            int hlR = static_cast<int>(255 * a + bgR * (1 - a));
+            int hlG = static_cast<int>(255 * a + bgG * (1 - a));
+            int hlB = static_cast<int>(255 * a + bgB * (1 - a));
+            setfillcolor(RGB(hlR, hlG, hlB));
+            fillcircle(x - static_cast<int>(5 * scale), y - static_cast<int>(5 * scale),
+                      static_cast<int>(5 * scale));
+        }
     }
 
     // 高亮标记
     if (highlight) {
         setlinecolor(RGB(255, 0, 0));
         setlinestyle(PS_SOLID, 3);
-        circle(x, y, stoneRadius_ + 3);
+        circle(x, y, scaledRadius + 3);
     }
 }
 
@@ -473,6 +623,12 @@ void GraphicsUI::drawStatusBar(GameStatus status, StoneColor currentPlayer,
         outtextxy(20, 20, _T("游戏状态: 白棋获胜"));
     } else if (status == GameStatus::DRAW) {
         outtextxy(20, 20, _T("游戏状态: 平局"));
+    } else if (status == GameStatus::TIMEOUT_BLACK) {
+        settextcolor(RGB(255, 0, 0));
+        outtextxy(20, 20, _T("游戏状态: 黑棋超时，白棋获胜"));
+    } else if (status == GameStatus::TIMEOUT_WHITE) {
+        settextcolor(RGB(255, 0, 0));
+        outtextxy(20, 20, _T("游戏状态: 白棋超时，黑棋获胜"));
     } else {
         outtextxy(20, 20, _T("游戏状态: 未开始"));
     }
@@ -499,6 +655,87 @@ void GraphicsUI::drawStatusBar(GameStatus status, StoneColor currentPlayer,
             outtextxy(400, 30, wstr);
             delete[] wstr;
         }
+    }
+}
+
+void GraphicsUI::drawTimer(const Game& game) {
+    if (!game.hasTimerEnabled()) {
+        return;
+    }
+
+    const Timer& playerTimer = game.getPlayerTimer();
+    const Timer& aiTimer = game.getAITimer();
+    bool isPlayerTurn = game.isPlayerTurn();
+
+    // 计时器显示位置（右侧面板，移到棋盘外）
+    int timerX = 700;
+    int timerY = 450;
+    int timerWidth = 150;
+    int timerHeight = 80;
+
+    // 玩家计时器
+    {
+        int playerRemaining = playerTimer.getRemainingTime();
+        bool isPlayerActive = isPlayerTurn;
+
+        // 背景色（当前回合高亮）
+        if (isPlayerActive) {
+            setfillcolor(RGB(200, 255, 200));  // 浅绿色高亮
+        } else {
+            setfillcolor(RGB(240, 240, 240));  // 灰色
+        }
+        setlinecolor(RGB(100, 100, 100));
+        fillrectangle(timerX, timerY, timerX + timerWidth, timerY + timerHeight);
+
+        // 标题
+        settextstyle(16, 0, _T("微软雅黑"));
+        settextcolor(RGB(0, 0, 0));
+        outtextxy(timerX + 10, timerY + 10, _T("玩家时间"));
+
+        // 剩余时间（红色预警 < 10秒）
+        if (playerRemaining < 10) {
+            settextcolor(RGB(255, 0, 0));  // 红色预警
+        } else {
+            settextcolor(RGB(0, 0, 0));
+        }
+        settextstyle(24, 0, _T("微软雅黑"));
+
+        wchar_t timeStr[32];
+        swprintf(timeStr, 32, L"%d 秒", playerRemaining);
+        outtextxy(timerX + 20, timerY + 40, timeStr);
+    }
+
+    // AI计时器
+    {
+        int aiRemaining = aiTimer.getRemainingTime();
+        bool isAIActive = !isPlayerTurn;
+
+        // 背景色（当前回合高亮）
+        if (isAIActive) {
+            setfillcolor(RGB(200, 255, 200));  // 浅绿色高亮
+        } else {
+            setfillcolor(RGB(240, 240, 240));  // 灰色
+        }
+        setlinecolor(RGB(100, 100, 100));
+        fillrectangle(timerX, timerY + timerHeight + 10,
+                      timerX + timerWidth, timerY + 2 * timerHeight + 10);
+
+        // 标题
+        settextstyle(16, 0, _T("微软雅黑"));
+        settextcolor(RGB(0, 0, 0));
+        outtextxy(timerX + 10, timerY + timerHeight + 20, _T("AI时间"));
+
+        // 剩余时间（红色预警 < 10秒）
+        if (aiRemaining < 10) {
+            settextcolor(RGB(255, 0, 0));  // 红色预警
+        } else {
+            settextcolor(RGB(0, 0, 0));
+        }
+        settextstyle(24, 0, _T("微软雅黑"));
+
+        wchar_t timeStr[32];
+        swprintf(timeStr, 32, L"%d 秒", aiRemaining);
+        outtextxy(timerX + 20, timerY + timerHeight + 50, timeStr);
     }
 }
 
@@ -581,6 +818,83 @@ bool GraphicsUI::isInButton(int mouseX, int mouseY, int btnX, int btnY,
                             int btnWidth, int btnHeight) const {
     return mouseX >= btnX && mouseX <= btnX + btnWidth &&
            mouseY >= btnY && mouseY <= btnY + btnHeight;
+}
+
+// ============================================================================
+// 动画效果
+// ============================================================================
+
+void GraphicsUI::playPlacementAnimation(const Game& game, int row, int col, StoneColor color) {
+    if (!initialized_) {
+        return;
+    }
+
+    const Board& board = game.getBoard();
+    const int animationDurationMs = 100;  // 优化：动画时长从200ms降到100ms
+    const int frameIntervalMs = 20;       // 每帧20ms（约50fps，减少重绘次数）
+    const int totalFrames = animationDurationMs / frameIntervalMs;
+
+    auto startTime = std::chrono::steady_clock::now();
+
+    for (int frame = 0; frame < totalFrames; ++frame) {
+        auto frameStart = std::chrono::steady_clock::now();
+
+        // 计算当前帧的进度 (0.0 -> 1.0)
+        double progress = static_cast<double>(frame) / totalFrames;
+
+        // 缓动函数：easeOutCubic，让动画结尾更自然
+        double easedProgress = 1.0 - std::pow(1.0 - progress, 3.0);
+
+        // 缩放：从30%到100%
+        double scale = 0.3 + easedProgress * 0.7;
+
+        // 透明度：从50到255
+        int alpha = static_cast<int>(50 + easedProgress * 205);
+
+        // 重绘完整界面
+        cleardevice();
+        drawBoard();
+
+        // 绘制所有已存在的棋子（除了当前动画的棋子）
+        for (int r = 0; r < BOARD_SIZE; ++r) {
+            for (int c = 0; c < BOARD_SIZE; ++c) {
+                if (r == row && c == col) {
+                    continue;  // 跳过当前动画的棋子
+                }
+                StoneColor stoneColor = board.get(r, c);
+                if (stoneColor != StoneColor::EMPTY) {
+                    drawStone(r, c, stoneColor, false);
+                }
+            }
+        }
+
+        // 绘制动画中的棋子（带缩放和淡入效果）
+        drawStone(row, col, color, false, scale, alpha);
+
+        // 绘制状态栏和计时器
+        GameStatus status = game.getStatus();
+        StoneColor currentPlayer = game.getCurrentPlayer();
+        drawStatusBar(status, currentPlayer, "");
+        if (game.hasTimerEnabled()) {
+            drawTimer(game);
+        }
+
+        // 刷新显示
+        FlushBatchDraw();
+
+        // 控制帧率
+        auto frameEnd = std::chrono::steady_clock::now();
+        int elapsed = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(frameEnd - frameStart).count()
+        );
+        int sleepTime = frameIntervalMs - elapsed;
+        if (sleepTime > 0) {
+            Sleep(sleepTime);
+        }
+    }
+
+    // 动画结束，渲染最终完整状态
+    render(game);
 }
 
 } // namespace gomoku

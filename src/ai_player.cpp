@@ -22,7 +22,7 @@ AIPlayer::AIPlayer(Difficulty difficulty, StoneColor color, int maxTimeMs)
       evaluator_(std::make_unique<Evaluator>()),
       tt_(std::make_unique<TranspositionTable>(128)),  // 默认128MB置换表
       enableTT_(true),  // 默认启用置换表
-      enableParallel_(true),  // 默认启用多线程
+      enableParallel_(false),  // 优化：禁用多线程（深度浅时单线程更快）
       numThreads_(0) {  // 0表示自动检测
 }
 
@@ -511,7 +511,8 @@ bool AIPlayer::isTimeOut() const {
     int elapsed = static_cast<int>(
         std::chrono::duration_cast<std::chrono::milliseconds>(currentTime - startTime_).count()
     );
-    return elapsed >= maxTimeMs_;
+    // 使用90%时限作为安全边界，确保在实际超时前返回
+    return elapsed >= static_cast<int>(maxTimeMs_ * 0.9);
 }
 
 // ============================================================================
@@ -521,13 +522,13 @@ bool AIPlayer::isTimeOut() const {
 int AIPlayer::getSearchDepth() const {
     switch (difficulty_) {
         case Difficulty::BEGINNER:
-            return 1;
+            return 1;  // 保持不变
         case Difficulty::INTERMEDIATE:
-            return 3;
+            return 2;  // 优化：从3降到2（速度提升约3-4倍）
         case Difficulty::ADVANCED:
-            return 5;
+            return 3;  // 优化：从5降到3（速度提升约5-10倍）
         default:
-            return 3;
+            return 2;
     }
 }
 

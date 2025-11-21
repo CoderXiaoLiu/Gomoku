@@ -17,6 +17,9 @@ using namespace gomoku;
  * @return true继续游戏，false退出
  */
 bool gameLoop(Game& game, ConsoleUI& ui) {
+    // 检查超时（如果启用计时器）
+    game.checkTimeout();
+
     // 显示当前棋盘
     const Board& board = game.getBoard();
     auto lastMove = board.getLastMove();
@@ -24,7 +27,7 @@ bool gameLoop(Game& game, ConsoleUI& ui) {
 
     ui.clearScreen();
     ui.renderBoard(board, highlightPos);
-    ui.displayStatus(game.getStatus(), game.getCurrentPlayer());
+    ui.displayStatus(game);
 
     if (highlightPos) {
         delete highlightPos;
@@ -33,9 +36,19 @@ bool gameLoop(Game& game, ConsoleUI& ui) {
 
     // 检查游戏是否结束
     GameStatus status = game.getStatus();
-    if (status == GameStatus::BLACK_WIN || status == GameStatus::WHITE_WIN || status == GameStatus::DRAW) {
+    if (status == GameStatus::BLACK_WIN || status == GameStatus::WHITE_WIN ||
+        status == GameStatus::DRAW || status == GameStatus::TIMEOUT_BLACK ||
+        status == GameStatus::TIMEOUT_WHITE) {
         WinResult result = board.checkWin();
         ui.displayWinner(result);
+
+        // 显示超时信息
+        if (status == GameStatus::TIMEOUT_BLACK) {
+            std::cout << "\n黑棋超时，白棋获胜！\n";
+        } else if (status == GameStatus::TIMEOUT_WHITE) {
+            std::cout << "\n白棋超时，黑棋获胜！\n";
+        }
+
         return false;
     }
 

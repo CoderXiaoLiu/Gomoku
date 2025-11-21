@@ -16,7 +16,13 @@
       "Bash(powershell -Command \"cmake .. -G ''Visual Studio 16 2019'' -A x64 -DBUILD_GRAPHICS=ON\")",
       "Bash(openspec archive:*)",
       "Bash(openspec validate:*)",
-      "Bash(openspec list:*)"
+      "Bash(openspec list:*)",
+      "Bash(openspec show:*)",
+      "Bash(git checkout:*)",
+      "Bash(then cd build)",
+      "Bash(else echo \"Build directory not found\")",
+      "Bash(./gomoku_tests.exe:*)",
+      "Bash(./bin/Debug/gomoku_tests.exe:*)"
     ],
     "deny": [],
     "ask": []

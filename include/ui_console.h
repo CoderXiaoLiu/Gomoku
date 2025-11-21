@@ -54,10 +54,9 @@ public:
 
     /**
      * @brief 显示游戏状态
-     * @param status 游戏状态
-     * @param currentPlayer 当前玩家
+     * @param game 游戏引用（用于获取状态和计时器信息）
      */
-    void displayStatus(GameStatus status, StoneColor currentPlayer) const;
+    void displayStatus(const Game& game) const;
 
     /**
      * @brief 显示获胜信息

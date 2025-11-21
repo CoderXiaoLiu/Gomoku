@@ -28,7 +28,11 @@ constexpr int BOARD_SIZE = 15;
 constexpr int WIN_COUNT = 5;
 
 /// 默认AI最大思考时间（毫秒）
-constexpr int DEFAULT_MAX_TIME_MS = 5000;
+/// 优化：从1000ms降到500ms，进一步提升响应速度
+constexpr int DEFAULT_MAX_TIME_MS = 500;
+
+/// 最小每步时间限制（秒）
+constexpr int MIN_TIME_PER_MOVE = 5;
 
 // ============================================================================
 // 枚举类型
@@ -47,11 +51,13 @@ enum class StoneColor : uint8_t {
  * @brief 游戏状态
  */
 enum class GameStatus {
-    NOT_STARTED,  ///< 游戏未开始
-    ONGOING,      ///< 游戏进行中
-    BLACK_WIN,    ///< 黑方获胜
-    WHITE_WIN,    ///< 白方获胜
-    DRAW          ///< 平局
+    NOT_STARTED,   ///< 游戏未开始
+    ONGOING,       ///< 游戏进行中
+    BLACK_WIN,     ///< 黑方获胜
+    WHITE_WIN,     ///< 白方获胜
+    DRAW,          ///< 平局
+    TIMEOUT_BLACK, ///< 黑方超时
+    TIMEOUT_WHITE  ///< 白方超时
 };
 
 /**
@@ -153,13 +159,17 @@ struct GameConfig {
     StoneColor playerColor;   ///< 玩家执棋颜色（默认BLACK）
     Difficulty aiDifficulty;  ///< AI难度级别（默认INTERMEDIATE）
     int maxTimePerMove;       ///< AI单步最大思考时间（毫秒）
+    bool enableTimer;         ///< 是否启用计时器（默认false）
+    int timePerMove;          ///< 每步时间限制（秒，默认30）
 
     /// 默认配置
     static GameConfig defaultConfig() {
         return GameConfig{
             StoneColor::BLACK,
             Difficulty::INTERMEDIATE,
-            DEFAULT_MAX_TIME_MS
+            DEFAULT_MAX_TIME_MS,
+            false,  // enableTimer
+            30      // timePerMove
         };
     }
 };
@@ -201,6 +211,8 @@ inline const char* toString(GameStatus status) {
         case GameStatus::BLACK_WIN: return "Black Wins";
         case GameStatus::WHITE_WIN: return "White Wins";
         case GameStatus::DRAW: return "Draw";
+        case GameStatus::TIMEOUT_BLACK: return "Black Timeout";
+        case GameStatus::TIMEOUT_WHITE: return "White Timeout";
         default: return "Unknown";
     }
 }

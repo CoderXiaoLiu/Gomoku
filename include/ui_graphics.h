@@ -42,7 +42,7 @@ public:
      * @param windowWidth 窗口宽度（像素）
      * @param windowHeight 窗口高度（像素）
      */
-    GraphicsUI(int windowWidth = 800, int windowHeight = 850);
+    GraphicsUI(int windowWidth = 900, int windowHeight = 850);
 
     /**
      * @brief 析构函数
@@ -70,13 +70,10 @@ public:
 
     /**
      * @brief 渲染完整界面
-     * @param board 棋盘引用
-     * @param status 游戏状态
-     * @param currentPlayer 当前玩家
+     * @param game 游戏引用（用于获取棋盘、状态和计时器）
      * @param message 状态消息
      */
-    void render(const Board& board, GameStatus status,
-                StoneColor currentPlayer, const std::string& message = "");
+    void render(const Game& game, const std::string& message = "");
 
     /**
      * @brief 显示欢迎界面
@@ -103,18 +100,30 @@ public:
      */
     void showThinking(bool show);
 
+    /**
+     * @brief 播放落子动画
+     * @param game 游戏引用（用于绘制完整状态）
+     * @param row 行坐标
+     * @param col 列坐标
+     * @param color 棋子颜色
+     *
+     * 播放缩放+淡入动画（约200ms），提升落子反馈体验
+     */
+    void playPlacementAnimation(const Game& game, int row, int col, StoneColor color);
+
     // ========================================================================
     // 输入方法
     // ========================================================================
 
     /**
      * @brief 获取用户鼠标点击的棋盘位置
+     * @param game 游戏引用（用于实时更新计时器显示）
      * @param row 输出参数：行坐标
      * @param col 输出参数：列坐标
      * @param command 输出参数：按钮命令
      * @return true如果点击了棋盘，false如果点击了按钮
      */
-    bool getUserClick(int& row, int& col, std::string& command);
+    bool getUserClick(const Game& game, int& row, int& col, std::string& command);
 
     /**
      * @brief 等待用户按键或鼠标点击
@@ -143,8 +152,11 @@ private:
      * @param col 列坐标
      * @param color 棋子颜色
      * @param highlight 是否高亮
+     * @param scale 缩放比例 (0.0-1.0)，默认1.0
+     * @param alpha 透明度 (0-255)，默认255
      */
-    void drawStone(int row, int col, StoneColor color, bool highlight = false);
+    void drawStone(int row, int col, StoneColor color, bool highlight = false,
+                   double scale = 1.0, int alpha = 255);
 
     /**
      * @brief 绘制状态栏
@@ -154,6 +166,14 @@ private:
      */
     void drawStatusBar(GameStatus status, StoneColor currentPlayer,
                        const std::string& message);
+
+    /**
+     * @brief 绘制计时器
+     * @param game 游戏引用（用于获取计时器信息）
+     *
+     * 显示双方剩余时间，当前回合高亮，< 10秒红色预警
+     */
+    void drawTimer(const Game& game);
 
     /**
      * @brief 绘制按钮

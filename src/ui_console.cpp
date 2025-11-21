@@ -74,7 +74,10 @@ void ConsoleUI::renderBoard(const Board& board, const Position* highlightPos) co
     std::cout << "+\n";
 }
 
-void ConsoleUI::displayStatus(GameStatus status, StoneColor currentPlayer) const {
+void ConsoleUI::displayStatus(const Game& game) const {
+    GameStatus status = game.getStatus();
+    StoneColor currentPlayer = game.getCurrentPlayer();
+
     std::cout << "\n";
     std::cout << "========================================\n";
     std::cout << "游戏状态: " << toString(status) << "\n";
@@ -87,6 +90,25 @@ void ConsoleUI::displayStatus(GameStatus status, StoneColor currentPlayer) const
             std::cout << " (白棋/○)";
         }
         std::cout << "\n";
+
+        // 显示计时器信息（如果启用）
+        if (game.hasTimerEnabled()) {
+            const Timer& playerTimer = game.getPlayerTimer();
+            const Timer& aiTimer = game.getAITimer();
+
+            std::cout << "----------------------------------------\n";
+            std::cout << "玩家剩余时间: " << playerTimer.getRemainingTime() << "秒";
+            if (game.isPlayerTurn()) {
+                std::cout << " [当前回合]";
+            }
+            std::cout << "\n";
+
+            std::cout << "AI剩余时间: " << aiTimer.getRemainingTime() << "秒";
+            if (game.isAITurn()) {
+                std::cout << " [当前回合]";
+            }
+            std::cout << "\n";
+        }
     }
 
     std::cout << "========================================\n";
